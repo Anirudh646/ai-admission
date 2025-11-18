@@ -1,15 +1,13 @@
-
 'use client';
 
-import React, { useActionState, useEffect, useRef, useState, useTransition } from 'react';
-import { useFormStatus } from 'react-dom';
-import { ArrowUp, Bot, Languages, LoaderCircle, Mic, Search } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useChat } from 'ai/react';
+import { ArrowUp, Bot, LoaderCircle, Mic, Search } from 'lucide-react';
 
-import { askAI } from '@/app/actions';
+import { askAI, askAIStream } from '@/app/actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ChatMessage, type Message } from '@/components/chat-message';
-import { cn } from '@/lib/utils';
+import { ChatMessage, Message as CustomMessage } from '@/components/chat-message';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
@@ -17,25 +15,6 @@ import { courses, faqs } from '@/lib/data';
 import { ActionableMessage } from './actionable-message';
 import { Logo } from '@/components/logo';
 import { useMicrophone } from '@/hooks/use-microphone';
-
-
-function SubmitButton({ label, pendingLabel }: { label: string; pendingLabel: string }) {
-  const { pending } = useFormStatus();
-  return (
-    <Button type="submit" disabled={pending}>
-      {pending ? (
-        <>
-          <LoaderCircle className="mr-2 animate-spin" />
-          {pendingLabel}
-        </>
-      ) : (
-        label
-      )}
-    </Button>
-  );
-}
-
-const initialAIState: { answer?: string; error?: string } = {};
 
 function InitialOptions({ 
   onOptionClick, 
@@ -153,16 +132,69 @@ function InitialOptions({
 
 
 export function ChatInterface() {
-  const [messages, setMessages] = useState<Message[]>([]);
   const [showChat, setShowChat] = useState(false);
   const [language, setLanguage] = useState<'en' | 'hi'>('en');
-  const [aiState, formAction] = useActionState(askAI, initialAIState);
-  const [isPending, startTransition] = useTransition();
-  const formRef = useRef<HTMLFormElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const { transcript, isListening, startListening, stopListening, setTranscript } = useMicrophone();
+
+  const { messages, input, handleInputChange, handleSubmit, setMessages, isLoading } = useChat({
+    async body(body) {
+      return askAIStream({
+        query: body.messages[body.messages.length - 1].content,
+        language: language,
+      })
+    },
+    onFinish(message) {
+      // After a streaming response, add the follow-up options
+      if (message.role === 'assistant') {
+        setMessages(prev => [
+          ...prev,
+          {
+            id: 'follow-up',
+            role: 'assistant',
+            content: language === 'en' ? 'Thank you for your query! What would you like to know next?' : 'आपके प्रश्न के लिए धन्यवाद! आप आगे क्या जानना चाहेंगे?',
+            ui: (
+              <ActionableMessage
+                message={{
+                  role: 'assistant',
+                  content: language === 'en' ? 'What would you like to know next?' : 'आप आगे क्या जानना चाहेंगे?',
+                }}
+                courses={language === 'en' ? ['Courses', 'Fees', 'FAQ', 'Placement'] : ['पाठ्यक्रम', 'शुल्क', 'सामान्य प्रश्न', 'प्लेसमेंट']}
+                action={(option) => submitQuery(option)}
+              />
+            )
+          }
+        ])
+      }
+    },
+  });
+
+  const customSetMessages = (newMessages: CustomMessage[]) => {
+    setMessages(newMessages.map(m => ({
+        id: String(Math.random()),
+        role: m.role,
+        content: m.content,
+        ui: m.component && m.componentProps ? (
+            <ActionableMessage
+                message={m}
+                {...m.componentProps}
+                action={(q: string) => submitQuery(q)}
+            />
+        ) : undefined
+    })));
+  };
+
+  useEffect(() => {
+    if (scrollAreaRef.current) {
+        setTimeout(() => {
+            const viewport = scrollAreaRef.current?.querySelector('[data-radix-scroll-area-viewport]');
+            if (viewport) {
+                viewport.scrollTop = viewport.scrollHeight;
+            }
+        }, 100);
+    }
+  }, [messages]);
 
   const handleVoiceInput = () => {
     if (isListening) {
@@ -171,45 +203,80 @@ export function ChatInterface() {
       startListening();
     }
   };
-
+  
   useEffect(() => {
-    if (inputRef.current) {
-        inputRef.current.value = transcript;
+    if (input) { // Check if input from useChat is not empty
+      handleInputChange({ target: { value: transcript } } as any);
     }
     // Automatically submit the form when transcript is ready
     if (!isListening && transcript) {
         const query = transcript;
         setTranscript(''); // Reset transcript after using it
-
-        if (showChat) {
-            submitQuery(query);
-        } else {
-            // If on the initial screen, start the chat with the query
-            startChat(query);
-        }
-        if (formRef.current) formRef.current.reset();
-        if (inputRef.current) inputRef.current.value = '';
+        submitQuery(query);
     }
-}, [transcript, isListening, showChat, setTranscript]);
+  }, [transcript, isListening, setTranscript]);
 
-const submitQuery = (query: string) => {
-    if (!query.trim() || isPending) return;
+  const submitQuery = async (query: string) => {
+    if (!query.trim() || isLoading) return;
 
-    setMessages((prev) => [...prev, { role: 'user', content: query }]);
-
+    // Check for special action triggers before sending to AI
     const formData = new FormData();
     formData.append('query', query);
     formData.append('language', language);
-    startTransition(() => {
-      formAction(formData);
-    });
+    const result = await askAI({}, formData);
 
-    formRef.current?.reset();
+    if (result.answer?.startsWith('ACTION_')) {
+      handleAction(result.answer, query);
+    } else {
+      // It's a regular query, let useChat handle it
+       const e = new Event('submit', { bubbles: true, cancelable: true });
+       const fakeForm = document.createElement('form');
+       const anInput = document.createElement('input');
+       anInput.name = 'input'
+       anInput.value = query;
+       fakeForm.appendChild(anInput)
+       handleSubmit(e as any, { formData: new FormData(fakeForm) });
+    }
   };
 
+  const handleAction = (action: string, originalQuery: string) => {
+     setMessages(prev => [...prev, { id: String(Math.random()), role: 'user', content: originalQuery }]);
+     if (action === 'ACTION_SELECT_FEE_TYPE') {
+        customSetMessages([
+          ...messages,
+          {
+            role: 'assistant',
+            content: language === 'en'
+              ? 'I can help with that. Are you interested in course fees, hostel fees, or bus fees?'
+              : 'मैं इसमें मदद कर सकता हूँ। क्या आप पाठ्यक्रम शुल्क, छात्रावास शुल्क, या बस शुल्क में دلچسپی رکھتے ہیں?',
+            component: 'FeeTypeSelector',
+            componentProps: {
+              courses: language === 'en' ? ['Course Fees', 'Hostel Fees', 'Bus Fees'] : ['कोर्स शुल्क', 'हॉस्टल शुल्क', 'बस शुल्क'],
+              action: (feeType: string) => submitQuery(feeType),
+            }
+          },
+        ]);
+      } else if (action === 'ACTION_SELECT_COURSE_INFO') {
+        customSetMessages([
+          ...messages,
+          {
+            role: 'assistant',
+            content: language === 'en' ? 'Here are the courses we offer. Select one to learn more.' : 'यहां हमारे द्वारा提供的 पाठ्यक्रम हैं। अधिक जानने के लिए किसी एक का चयन करें।',
+            component: 'CourseInfoSelector',
+            componentProps: {
+              courses: courses,
+              action: (course: string) => submitQuery(course),
+              displayEligibility: true,
+            },
+          },
+        ]);
+      }
+  }
+
   const handleOptionClick = (option: string) => {
+    startChat();
     if (option === 'FAQ' || option === 'सामान्य प्रश्न') {
-      const faqMessages: Message[] = [
+      customSetMessages([
         {
           role: 'assistant',
           content: language === 'en' 
@@ -225,13 +292,11 @@ const submitQuery = (query: string) => {
             action: (question: string) => submitQuery(question),
           }
         }
-      ];
-      setMessages(faqMessages);
-      setShowChat(true);
+      ]);
       return;
     }
      if (option === 'Placement' || option === 'प्लेसमेंट') {
-        const placementMessages: Message[] = [
+        customSetMessages([
         {
           role: 'assistant',
           content: language === 'en' 
@@ -248,110 +313,29 @@ const submitQuery = (query: string) => {
             displayPlacementInfo: true,
           }
         }
-      ];
-      setMessages(placementMessages);
-      setShowChat(true);
+      ]);
       return;
     }
 
-    startChat(option);
+    submitQuery(option);
   };
   
   const handleQuerySubmit = (query: string) => {
-    startChat(query);
+    startChat();
+    submitQuery(query);
   };
 
-  useEffect(() => {
-    if (aiState.answer) {
-      if (aiState.answer === 'ACTION_SELECT_FEE_TYPE') {
-        setMessages((prev) => [
-          ...prev,
-          { 
-            role: 'assistant', 
-            content: language === 'en'
-              ? 'I can help with that. Are you interested in course fees, hostel fees, or bus fees?'
-              : 'मैं इसमें मदद कर सकता हूँ। क्या आप पाठ्यक्रम शुल्क, छात्रावास शुल्क, या बस शुल्क में دلچسپی رکھتے ہیں?',
-            component: 'FeeTypeSelector',
-            componentProps: {
-              courses: language === 'en' ? ['Course Fees', 'Hostel Fees', 'Bus Fees'] : ['कोर्स शुल्क', 'हॉस्टल शुल्क', 'बस शुल्क'],
-              action: (feeType: string) => submitQuery(feeType),
-            }
-          },
-        ]);
-      } else if (aiState.answer === 'ACTION_SELECT_COURSE_INFO') {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: 'assistant',
-            content: language === 'en' ? 'Here are the courses we offer. Select one to learn more.' : 'यहां हमारे द्वारा提供的 पाठ्यक्रम हैं। अधिक जानने के लिए किसी एक का चयन करें।',
-            component: 'CourseInfoSelector',
-            componentProps: {
-              courses: courses,
-              action: (course: string) => submitQuery(course),
-              displayEligibility: true,
-            },
-          },
-        ]);
-      } else {
-         const newMessages: Message[] = [
-          { role: 'assistant', content: aiState.answer as string },
-        ];
-        
-        const isGreeting = aiState.answer.includes("AI admission counselor") || aiState.answer.includes("एआई एडमिशन काउंसलर");
+  const startChat = () => {
+    if (showChat) return;
 
-        if (!isGreeting) {
-           newMessages.push({
-            role: 'assistant',
-            content: language === 'en' ? 'Thank you for your query! What would you like to know next?' : 'आपके प्रश्न के लिए धन्यवाद! आप आगे क्या जानना चाहेंगे?',
-            component: 'FeeTypeSelector', // Re-using for general options
-            componentProps: {
-              courses: language === 'en' ? ['Courses', 'Fees', 'FAQ', 'Placement'] : ['पाठ्यक्रम', 'शुल्क', 'सामान्य प्रश्न', 'प्लेसमेंट'],
-              action: (option: string) => submitQuery(option),
-            },
-          });
-        }
-
-        setMessages((prev) => [
-          ...prev,
-          ...newMessages
-        ]);
-      }
-    }
-    if (aiState.error) {
-      toast({
-        variant: 'destructive',
-        title: 'Error',
-        description: aiState.error,
-      });
-    }
-  }, [aiState, toast, language]);
-
-  useEffect(() => {
-    if (scrollAreaRef.current) {
-        setTimeout(() => {
-            const viewport = scrollAreaRef.current?.querySelector('[data-radix-scroll-area-viewport]');
-            if (viewport) {
-                viewport.scrollTop = viewport.scrollHeight;
-            }
-        }, 100);
-    }
-  }, [messages]);
-
-  const startChat = (initialQuery?: string) => {
     const greetingMessage = {
       role: 'assistant',
       content: language === 'en' 
         ? "Hello! I am the university's AI admission counselor. How can I assist you today? You can ask me about courses, fees, eligibility, and more."
         : "नमस्ते! मैं विश्वविद्यालय का एआई एडमिशन काउंसलर हूं। मैं आज आपकी कैसे मदद कर सकता हूँ? आप मुझसे पाठ्यक्रम, शुल्क, पात्रता आदि के बारे में पूछ सकते हैं।"
-    } as Message;
+    } as CustomMessage;
     
-    let initialMessages = [greetingMessage];
-    setMessages(initialMessages);
-
-    if (initialQuery) {
-        submitQuery(initialQuery);
-    }
-    
+    customSetMessages([greetingMessage]);
     setShowChat(true);
   };
   
@@ -373,17 +357,22 @@ const submitQuery = (query: string) => {
       <ScrollArea className="flex-1" ref={scrollAreaRef}>
         <div className="space-y-6 px-4 py-2">
           {messages.map((message, index) => {
-             if ((message.component === 'CourseSelector' || message.component === 'FeeTypeSelector' || message.component === 'CourseInfoSelector' || message.component === 'FaqSelector' || message.component === 'PlacementInfoSelector') && message.componentProps) {
-              return (
-                <ActionableMessage key={index} message={message} {...message.componentProps} action={(q) => submitQuery(q)} />
-              )
-            }
-            return <ChatMessage key={index} message={message} />;
+            const isCustomMessage = 'component' in message || 'componentProps' in message;
+             if (message.ui) {
+                return <div key={index}>{message.ui}</div>
+             }
+             // Fallback for regular messages
+            return <ChatMessage key={index} message={message as any} />;
           })}
 
-           {isPending && (
+           {isLoading && messages[messages.length - 1]?.role === 'user' && (
             <div className="flex justify-start animate-pulse">
               <div className="flex items-center gap-2 rounded-lg bg-muted px-4 py-3">
+                 <Avatar className="h-9 w-9 border">
+                    <AvatarFallback className="bg-primary text-primary-foreground">
+                    <Bot className="h-5 w-5" />
+                    </AvatarFallback>
+                </Avatar>
                 <LoaderCircle className="h-5 w-5 animate-spin text-muted-foreground" />
                 <span className="text-sm text-muted-foreground">Thinking...</span>
               </div>
@@ -393,40 +382,37 @@ const submitQuery = (query: string) => {
       </ScrollArea>
       <div className="border-t p-4">
         <form
-          ref={formRef}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const formData = new FormData(e.currentTarget);
-            const query = formData.get('query') as string;
-            submitQuery(query);
-          }}
+          onSubmit={(e) => handleSubmit(e, {
+            options: {
+              body: {
+                query: input,
+                language: language
+              }
+            }
+          })}
           className="flex items-center gap-2"
         >
           <Input
-            ref={inputRef}
             name="query"
+            value={input}
+            onChange={handleInputChange}
             placeholder={isListening ? (language === 'en' ? "Listening..." : "सुन रहा हूँ...") : (language === 'en' ? "Ask about courses, fees, eligibility..." : "पाठ्यक्रम, शुल्क, पात्रता के बारे में पूछें...")}
             autoComplete="off"
             className="flex-1"
             required
-            disabled={isPending || isListening}
-            onFocus={() => {
-              if (messages.length === 0) {
-                startChat();
-              }
-            }}
+            disabled={isLoading || isListening}
           />
           <Button
             type="button"
             size="icon"
             variant={isListening ? 'destructive' : 'outline'}
             onClick={handleVoiceInput}
-            disabled={isPending}
+            disabled={isLoading}
           >
             <Mic />
             <span className="sr-only">{isListening ? 'Stop listening' : 'Start listening'}</span>
           </Button>
-          <Button type="submit" size="icon" disabled={isPending}>
+          <Button type="submit" size="icon" disabled={isLoading || !input.trim()}>
             <ArrowUp />
             <span className="sr-only">Send message</span>
           </Button>

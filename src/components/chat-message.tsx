@@ -4,10 +4,10 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { Bot, User } from 'lucide-react';
 import Markdown from 'react-markdown';
+import { Message as VercelMessage } from 'ai';
 
-export type Message = {
-  role: 'user' | 'assistant' | 'system';
-  content: string;
+// Extend the Vercel AI Message type
+export type Message = VercelMessage & {
   component?: string;
   componentProps?: any;
 };
