@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useChat } from 'ai/react';
 import { ArrowUp, Bot, LoaderCircle, Mic, Search } from 'lucide-react';
 
-import { askAI, askAIStream } from '@/app/actions';
+import { askAI } from '@/app/actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChatMessage, Message as CustomMessage } from '@/components/chat-message';
@@ -15,6 +15,7 @@ import { courses, faqs } from '@/lib/data';
 import { ActionableMessage } from './actionable-message';
 import { Logo } from '@/components/logo';
 import { useMicrophone } from '@/hooks/use-microphone';
+import { Message } from 'ai';
 
 function InitialOptions({ 
   onOptionClick, 
@@ -138,25 +139,20 @@ export function ChatInterface() {
   const { toast } = useToast();
   const { transcript, isListening, startListening, stopListening, setTranscript } = useMicrophone();
 
-  const { messages, input, handleInputChange, handleSubmit, setMessages, isLoading } = useChat({
-    async body(body) {
-      return askAIStream({
-        query: body.messages[body.messages.length - 1].content,
-        language: language,
-      })
-    },
+  const { messages, input, handleInputChange, handleSubmit, setMessages, isLoading, append } = useChat({
     onFinish(message) {
       // After a streaming response, add the follow-up options
       if (message.role === 'assistant') {
-        setMessages(prev => [
-          ...prev,
-          {
-            id: 'follow-up',
+        // Use a temp ID that can be checked
+        const followUpId = 'follow-up-options';
+        const followUpMessage: Message = {
+            id: followUpId,
             role: 'assistant',
             content: language === 'en' ? 'Thank you for your query! What would you like to know next?' : 'आपके प्रश्न के लिए धन्यवाद! आप आगे क्या जानना चाहेंगे?',
             ui: (
               <ActionableMessage
                 message={{
+                  id: followUpId,
                   role: 'assistant',
                   content: language === 'en' ? 'What would you like to know next?' : 'आप आगे क्या जानना चाहेंगे?',
                 }}
@@ -164,26 +160,42 @@ export function ChatInterface() {
                 action={(option) => submitQuery(option)}
               />
             )
-          }
-        ])
+        };
+
+        // Add follow-up only if it's not already the last message
+        setMessages(prev => {
+            if (prev[prev.length - 1]?.id === followUpId) {
+                return prev;
+            }
+            return [...prev, followUpMessage];
+        });
       }
     },
+    body: {
+      language: language
+    }
   });
-
+  
   const customSetMessages = (newMessages: CustomMessage[]) => {
-    setMessages(newMessages.map(m => ({
-        id: String(Math.random()),
+    // Filter out any existing follow-up messages to prevent duplicates
+    const filteredCurrentMessages = messages.filter(m => m.id !== 'follow-up-options');
+  
+    setMessages(
+      [...filteredCurrentMessages, ...newMessages].map(m => ({
+        id: m.id || String(Math.random()),
         role: m.role,
         content: m.content,
-        ui: m.component && m.componentProps ? (
-            <ActionableMessage
-                message={m}
-                {...m.componentProps}
-                action={(q: string) => submitQuery(q)}
-            />
-        ) : undefined
-    })));
+        ui: m.ui || (m.component && m.componentProps ? (
+          <ActionableMessage
+            message={m as any}
+            {...m.componentProps}
+            action={(q: string) => submitQuery(q)}
+          />
+        ) : undefined),
+      }))
+    );
   };
+  
 
   useEffect(() => {
     if (scrollAreaRef.current) {
@@ -205,19 +217,39 @@ export function ChatInterface() {
   };
   
   useEffect(() => {
-    if (input) { // Check if input from useChat is not empty
-      handleInputChange({ target: { value: transcript } } as any);
+    if (transcript) {
+        handleInputChange({ target: { value: transcript } } as any);
     }
     // Automatically submit the form when transcript is ready
     if (!isListening && transcript) {
         const query = transcript;
         setTranscript(''); // Reset transcript after using it
-        submitQuery(query);
+        
+        const syntheticEvent = { preventDefault: () => {} } as React.FormEvent<HTMLFormElement>;
+        handleSubmit(syntheticEvent, {
+            options: {
+                body: {
+                    language,
+                    query, // Pass the query explicitly if needed by the backend
+                },
+            },
+        });
     }
-  }, [transcript, isListening, setTranscript]);
+}, [transcript, isListening, handleInputChange, handleSubmit, language, setTranscript]);
+
+
 
   const submitQuery = async (query: string) => {
     if (!query.trim() || isLoading) return;
+
+    // Remove any existing follow-up UI before adding new messages
+    setMessages(messages.filter(m => m.id !== 'follow-up-options'));
+
+    // Use a temporary user message
+    const userMessage: Message = { id: String(Math.random()), role: 'user', content: query };
+    
+    // Add user message to UI immediately
+    append(userMessage);
 
     // Check for special action triggers before sending to AI
     const formData = new FormData();
@@ -228,23 +260,17 @@ export function ChatInterface() {
     if (result.answer?.startsWith('ACTION_')) {
       handleAction(result.answer, query);
     } else {
-      // It's a regular query, let useChat handle it
-       const e = new Event('submit', { bubbles: true, cancelable: true });
-       const fakeForm = document.createElement('form');
-       const anInput = document.createElement('input');
-       anInput.name = 'input'
-       anInput.value = query;
-       fakeForm.appendChild(anInput)
-       handleSubmit(e as any, { formData: new FormData(fakeForm) });
+      // It's a regular query, let useChat handle it via the API route.
+      // The `append` above has already started the process.
     }
   };
 
   const handleAction = (action: string, originalQuery: string) => {
-     setMessages(prev => [...prev, { id: String(Math.random()), role: 'user', content: originalQuery }]);
      if (action === 'ACTION_SELECT_FEE_TYPE') {
         customSetMessages([
-          ...messages,
+          { role: 'user', content: originalQuery },
           {
+            id: 'fee-type-selector',
             role: 'assistant',
             content: language === 'en'
               ? 'I can help with that. Are you interested in course fees, hostel fees, or bus fees?'
@@ -258,8 +284,9 @@ export function ChatInterface() {
         ]);
       } else if (action === 'ACTION_SELECT_COURSE_INFO') {
         customSetMessages([
-          ...messages,
-          {
+          { role: 'user', content: originalQuery },
+          { 
+            id: 'course-info-selector',
             role: 'assistant',
             content: language === 'en' ? 'Here are the courses we offer. Select one to learn more.' : 'यहां हमारे द्वारा提供的 पाठ्यक्रम हैं। अधिक जानने के लिए किसी एक का चयन करें।',
             component: 'CourseInfoSelector',
@@ -274,16 +301,21 @@ export function ChatInterface() {
   }
 
   const handleOptionClick = (option: string) => {
-    startChat();
+    if (!showChat) {
+        startChat();
+    }
+
     if (option === 'FAQ' || option === 'सामान्य प्रश्न') {
       customSetMessages([
         {
+          id: 'faq-intro',
           role: 'assistant',
           content: language === 'en' 
             ? "Hello! I'm your AI admission counselor. Here are some frequently asked questions. Feel free to select one or ask your own question."
             : "नमस्ते! मैं आपका एआई एडमिशन काउंसलर हूं। यहां कुछ अक्सर पूछे जाने वाले प्रश्न दिए गए हैं। बेझिझک एक चुनें या अपना प्रश्न पूछें।",
         },
         {
+          id: 'faq-selector',
           role: 'assistant',
           content: language === 'en' ? 'Frequently Asked Questions' : 'अक्सर पूछे जाने वाले प्रश्न',
           component: 'FaqSelector',
@@ -298,12 +330,14 @@ export function ChatInterface() {
      if (option === 'Placement' || option === 'प्लेसमेंट') {
         customSetMessages([
         {
+          id: 'placement-intro',
           role: 'assistant',
           content: language === 'en' 
             ? "I can certainly help with that. Here is a summary of placement records for our popular courses. Select one to learn more."
             : "मैं इसमें निश्चित रूप से मदद कर सकता हूं। हमारे लोकप्रिय पाठ्यक्रमों के प्लेसमेंट रिकॉर्ड का خلاصہ यहां दिया गया है। अधिक जानने के लिए किसी एक का चयन करें।",
         },
         {
+          id: 'placement-selector',
           role: 'assistant',
           content: language === 'en' ? 'Placement Records' : 'प्लेसमेंट रिकॉर्ड',
           component: 'PlacementInfoSelector',
@@ -321,7 +355,9 @@ export function ChatInterface() {
   };
   
   const handleQuerySubmit = (query: string) => {
-    startChat();
+    if (!showChat) {
+      startChat();
+    }
     submitQuery(query);
   };
 
@@ -329,6 +365,7 @@ export function ChatInterface() {
     if (showChat) return;
 
     const greetingMessage = {
+      id: 'greeting',
       role: 'assistant',
       content: language === 'en' 
         ? "Hello! I am the university's AI admission counselor. How can I assist you today? You can ask me about courses, fees, eligibility, and more."
@@ -357,12 +394,11 @@ export function ChatInterface() {
       <ScrollArea className="flex-1" ref={scrollAreaRef}>
         <div className="space-y-6 px-4 py-2">
           {messages.map((message, index) => {
-            const isCustomMessage = 'component' in message || 'componentProps' in message;
              if (message.ui) {
-                return <div key={index}>{message.ui}</div>
+                return <div key={message.id || index}>{message.ui}</div>
              }
              // Fallback for regular messages
-            return <ChatMessage key={index} message={message as any} />;
+            return <ChatMessage key={message.id || index} message={message as any} />;
           })}
 
            {isLoading && messages[messages.length - 1]?.role === 'user' && (
@@ -382,14 +418,15 @@ export function ChatInterface() {
       </ScrollArea>
       <div className="border-t p-4">
         <form
-          onSubmit={(e) => handleSubmit(e, {
-            options: {
-              body: {
-                query: input,
-                language: language
-              }
-            }
-          })}
+          onSubmit={(e) => {
+             handleSubmit(e, {
+                options: {
+                    body: {
+                        language: language,
+                    },
+                },
+             });
+          }}
           className="flex items-center gap-2"
         >
           <Input

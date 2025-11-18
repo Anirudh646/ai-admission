@@ -10,6 +10,7 @@ import { Message as VercelMessage } from 'ai';
 export type Message = VercelMessage & {
   component?: string;
   componentProps?: any;
+  ui?: React.ReactNode;
 };
 
 export function ChatMessage({ message }: { message: Message }) {
