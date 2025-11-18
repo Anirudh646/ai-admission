@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -16,6 +17,7 @@ import { ActionableMessage } from './actionable-message';
 import { Logo } from '@/components/logo';
 import { useMicrophone } from '@/hooks/use-microphone';
 import { Message } from 'ai';
+import { Avatar, AvatarFallback } from './ui/avatar';
 
 function InitialOptions({ 
   onOptionClick, 
@@ -458,3 +460,5 @@ export function ChatInterface() {
     </div>
   );
 }
+
+    
