@@ -6,46 +6,53 @@ import { getStartedGuideFromPrompt } from '@/ai/flows/get-started-guide-from-pro
 import { courses, contacts, generalInfo, faqs } from '@/lib/data';
 import { z } from 'zod';
 
-const getContextString = (query: string) => {
-  const lowerQuery = query.toLowerCase();
-  
-  // Provide the full context to the AI for better responses.
-  const courseDetails = `Courses Information: ${JSON.stringify(courses)}`;
-  const feesInformation = `General Fees Information: ${generalInfo.fees}. Bus Fees: ${JSON.stringify(generalInfo.busFees)}`;
-  const eligibilityCriteria = `General Eligibility Criteria: ${generalInfo.eligibility}`;
-  const applicationInfo = `Application Process: ${generalInfo.applicationSteps.join(', ')}. Deadlines: Fall - ${generalInfo.applicationDeadlines.fall}, Spring - ${generalInfo.applicationDeadlines.spring}. Required Documents: ${generalInfo.requiredDocuments.join(', ')}.`;
-  const scholarshipInfo = `The university offers merit-based and need-based scholarships. Students can also apply for various government scholarships. For more details, please check the university's official website or contact the financial aid office.`;
-  const facilitiesInformation = `Campus Facilities: ${generalInfo.facilities}`;
-  const contactInformation = `Contact Information: ${JSON.stringify(contacts)}`;
-  const faqContext = `Frequently Asked Questions: ${JSON.stringify(faqs)}`;
-  
-  // Combine all context into a single string for the prompt.
-  const combinedContext = [
-    courseDetails,
-    feesInformation,
-    eligibilityCriteria,
-    applicationInfo,
-    scholarshipInfo,
-    facilitiesInformation,
-    contactInformation,
-    faqContext,
-    `Entrance Exams: ${generalInfo.entranceExams}`,
-    `Application Status Check: ${generalInfo.applicationStatus}`,
-    `International Admissions: ${generalInfo.internationalAdmissions}`,
-    `Placements: ${generalInfo.placements}`,
-  ].join('\n\n');
+const getContextString = () => {
+  // Combine all context into a single, well-structured markdown string.
+  // This helps the AI to better understand the context by providing clear sections.
+  const combinedContext = `
+## Courses Information
+${JSON.stringify(courses, null, 2)}
 
-  return {
-    // Pass the combined context through one of the properties.
-    // The prompt is designed to read from all properties, so we can condense it.
-    courseDetails: combinedContext,
-    feesInformation: undefined,
-    eligibilityCriteria: undefined,
-    applicationInfo: undefined,
-    scholarshipInfo: undefined,
-    facilitiesInformation: undefined,
-    contactInformation: undefined,
-  };
+## General Fees Information
+${generalInfo.fees}
+
+## Bus Fees Information
+${JSON.stringify(generalInfo.busFees, null, 2)}
+
+## General Eligibility Criteria
+${generalInfo.eligibility}
+
+## Application Process
+- Steps: ${generalInfo.applicationSteps.join(', ')}
+- Deadlines: Fall - ${generalInfo.applicationDeadlines.fall}, Spring - ${generalInfo.applicationDeadlines.spring}
+- Required Documents: ${generalInfo.requiredDocuments.join(', ')}
+
+## Scholarship Information
+The university offers merit-based and need-based scholarships. Students can also apply for various government scholarships. For more details, please check the university's official website or contact the financial aid office.
+
+## Campus Facilities
+${generalInfo.facilities}
+
+## Contact Information
+${JSON.stringify(contacts, null, 2)}
+
+## Frequently Asked Questions (FAQs)
+${JSON.stringify(faqs, null, 2)}
+
+## Entrance Exams
+${generalInfo.entranceExams}
+
+## Application Status Check
+${generalInfo.applicationStatus}
+
+## International Admissions
+${generalInfo.internationalAdmissions}
+
+## Placements
+${generalInfo.placements}
+  `;
+
+  return combinedContext;
 };
 
 const AskAISchema = z.object({
@@ -66,11 +73,11 @@ export async function askAI(prevState: any, formData: FormData): Promise<{ answe
   const { query, language } = validation.data;
 
   try {
-    const context = getContextString(query);
+    const context = getContextString();
     const result = await answerAdmissionQuery({
       query: query,
       language: language,
-      ...context,
+      courseDetails: context, // Pass the entire structured context here
     });
     return { answer: result.answer };
   } catch (e) {
@@ -106,5 +113,3 @@ export async function getStarted(prevState: any, formData: FormData): Promise<{ 
     return { error: 'An error occurred while generating your guide. Please try again.' };
   }
 }
-
-    
