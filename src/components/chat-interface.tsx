@@ -17,10 +17,6 @@ import { courses, faqs } from '@/lib/data';
 import { ActionableMessage } from './actionable-message';
 import { Logo } from '@/components/logo';
 import { useMicrophone } from '@/hooks/use-microphone';
-import { LeadCaptureForm } from './lead-capture-form';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { saveLead } from '@/firebase/leads';
-import { useFirestore } from '@/firebase';
 
 
 function SubmitButton({ label, pendingLabel }: { label: string; pendingLabel: string }) {
@@ -167,9 +163,6 @@ export function ChatInterface() {
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
   const { transcript, isListening, startListening, stopListening, setTranscript } = useMicrophone();
-  const [leadCaptured, setLeadCaptured] = useState(false);
-  const [pendingQuery, setPendingQuery] = useState<string | null>(null);
-  const firestore = useFirestore();
 
   const handleVoiceInput = () => {
     if (isListening) {
@@ -204,45 +197,17 @@ const submitQuery = (query: string) => {
 
     setMessages((prev) => [...prev, { role: 'user', content: query }]);
 
-    if (!leadCaptured) {
-      setPendingQuery(query);
-    } else {
-      const formData = new FormData();
-      formData.append('query', query);
-      formData.append('language', language);
-      startTransition(() => {
-        formAction(formData);
-      });
-    }
+    const formData = new FormData();
+    formData.append('query', query);
+    formData.append('language', language);
+    startTransition(() => {
+      formAction(formData);
+    });
+
     formRef.current?.reset();
   };
 
-  const handleLeadCapture = (data: { name: string; phone: string; }) => {
-    saveLead(firestore, data);
-    setLeadCaptured(true);
-    
-    // Add confirmation messages
-    setMessages(prev => [
-      ...prev, 
-      { role: 'assistant', content: `Thank you, ${data.name}! Now, let me answer your question.` },
-      { role: 'assistant', content: "Your name and contact number will be used only to reach you regarding this service. We respect your privacy." }
-    ]);
-
-    if (pendingQuery) {
-      const formData = new FormData();
-      formData.append('query', pendingQuery);
-      formData.append('language', language);
-      startTransition(() => {
-        formAction(formData);
-      });
-      setPendingQuery(null);
-    }
-  };
-
   const handleOptionClick = (option: string) => {
-    const englishOption = ['Courses', 'Fees', 'FAQ', 'Placement'].find(o => o.toLowerCase() === option.toLowerCase());
-    const hindiOption = ['पाठ्यक्रम', 'शुल्क', 'सामान्य प्रश्न', 'प्लेसमेंट'].find(o => o === option);
-    
     if (option === 'FAQ' || option === 'सामान्य प्रश्न') {
       const faqMessages: Message[] = [
         {
@@ -271,7 +236,7 @@ const submitQuery = (query: string) => {
           role: 'assistant',
           content: language === 'en' 
             ? "I can certainly help with that. Here is a summary of placement records for our popular courses. Select one to learn more."
-            : "मैं इसमें निश्चित रूप से मदद कर सकता हूं। हमारे लोकप्रिय पाठ्यक्रमों के प्लेसमेंट रिकॉर्ड کا خلاصہ यहां दिया गया है। अधिक जानने के लिए किसी एक का चयन करें।",
+            : "मैं इसमें निश्चित रूप से मदद कर सकता हूं। हमारे लोकप्रिय पाठ्यक्रमों के प्लेसमेंट रिकॉर्ड का خلاصہ यहां दिया गया है। अधिक जानने के लिए किसी एक का चयन करें।",
         },
         {
           role: 'assistant',
@@ -305,7 +270,7 @@ const submitQuery = (query: string) => {
             role: 'assistant', 
             content: language === 'en'
               ? 'I can help with that. Are you interested in course fees, hostel fees, or bus fees?'
-              : 'मैं इसमें मदद कर सकता हूँ। क्या आप पाठ्यक्रम शुल्क, छात्रावास शुल्क, या बस शुल्क میں دلچسپی رکھتے ہیں?',
+              : 'मैं इसमें मदद कर सकता हूँ। क्या आप पाठ्यक्रम शुल्क, छात्रावास शुल्क, या बस शुल्क में دلچسپی رکھتے ہیں?',
             component: 'FeeTypeSelector',
             componentProps: {
               courses: language === 'en' ? ['Course Fees', 'Hostel Fees', 'Bus Fees'] : ['कोर्स शुल्क', 'हॉस्टल शुल्क', 'बस शुल्क'],
@@ -318,7 +283,7 @@ const submitQuery = (query: string) => {
           ...prev,
           {
             role: 'assistant',
-            content: language === 'en' ? 'Here are the courses we offer. Select one to learn more.' : 'यहां ہمارے提供的 पाठ्यक्रम हैं। अधिक जानने के लिए किसी एक का चयन करें।',
+            content: language === 'en' ? 'Here are the courses we offer. Select one to learn more.' : 'यहां हमारे द्वारा提供的 पाठ्यक्रम हैं। अधिक जानने के लिए किसी एक का चयन करें।',
             component: 'CourseInfoSelector',
             componentProps: {
               courses: courses,
@@ -370,14 +335,14 @@ const submitQuery = (query: string) => {
             }
         }, 100);
     }
-  }, [messages, pendingQuery]);
+  }, [messages]);
 
   const startChat = (initialQuery?: string) => {
     const greetingMessage = {
       role: 'assistant',
       content: language === 'en' 
         ? "Hello! I am the university's AI admission counselor. How can I assist you today? You can ask me about courses, fees, eligibility, and more."
-        : "नमस्ते! मैं विश्वविद्यालय का एआई एडमिशन काउंसलर हूं। मैं आज आपकी کیسے مدد کر सकता हूँ? आप मुझसे पाठ्यक्रम, शुल्क, पात्रता आदि के बारे में पूछ सकते हैं।"
+        : "नमस्ते! मैं विश्वविद्यालय का एआई एडमिशन काउंसलर हूं। मैं आज आपकी कैसे मदद कर सकता हूँ? आप मुझसे पाठ्यक्रम, शुल्क, पात्रता आदि के बारे में पूछ सकते हैं।"
     } as Message;
     
     let initialMessages = [greetingMessage];
@@ -403,8 +368,6 @@ const submitQuery = (query: string) => {
       />;
   }
 
-  const showLeadForm = !leadCaptured && pendingQuery;
-
   return (
     <div className="flex h-[calc(100vh-8rem)] flex-col">
       <ScrollArea className="flex-1" ref={scrollAreaRef}>
@@ -417,21 +380,6 @@ const submitQuery = (query: string) => {
             }
             return <ChatMessage key={index} message={message} />;
           })}
-
-          {showLeadForm && (
-            <div className="flex justify-start animate-slide-in-bottom">
-                 <div className="flex items-start gap-4 justify-start">
-                    <Avatar className="h-9 w-9 border">
-                        <AvatarFallback className="bg-primary text-primary-foreground">
-                        <Bot className="h-5 w-5" />
-                        </AvatarFallback>
-                    </Avatar>
-                    <div className="max-w-xl rounded-lg px-4 py-3 bg-muted">
-                        <LeadCaptureForm onSubmit={handleLeadCapture} />
-                    </div>
-                </div>
-            </div>
-          )}
 
            {isPending && (
             <div className="flex justify-start animate-pulse">
@@ -461,7 +409,7 @@ const submitQuery = (query: string) => {
             autoComplete="off"
             className="flex-1"
             required
-            disabled={isPending || isListening || showLeadForm}
+            disabled={isPending || isListening}
             onFocus={() => {
               if (messages.length === 0) {
                 startChat();
@@ -473,12 +421,12 @@ const submitQuery = (query: string) => {
             size="icon"
             variant={isListening ? 'destructive' : 'outline'}
             onClick={handleVoiceInput}
-            disabled={isPending || showLeadForm}
+            disabled={isPending}
           >
             <Mic />
             <span className="sr-only">{isListening ? 'Stop listening' : 'Start listening'}</span>
           </Button>
-          <Button type="submit" size="icon" disabled={isPending || showLeadForm}>
+          <Button type="submit" size="icon" disabled={isPending}>
             <ArrowUp />
             <span className="sr-only">Send message</span>
           </Button>
@@ -487,5 +435,3 @@ const submitQuery = (query: string) => {
     </div>
   );
 }
-
-    

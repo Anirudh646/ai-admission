@@ -1,10 +1,8 @@
 /**
- * @fileoverview Firestore Security Rules for Contact Entries and Leads.
+ * @fileoverview Firestore Security Rules for Contact Entries.
  *
  * Core Philosophy:
- * This ruleset enforces a strict user-ownership model for contact entries
- * and allows public creation and viewing of leads, while restricting
- * deletion to authenticated users.
+ * This ruleset enforces a strict user-ownership model for contact entries.
  */
 rules_version = '2';
 service cloud.firestore {
@@ -22,21 +20,6 @@ service cloud.firestore {
       allow create: if isSignedIn() && isOwner(userId) && request.resource.data.id == contactId;
       allow update: if isSignedIn() && isExistingOwner(userId) && request.resource.data.id == resource.data.id;
       allow delete: if isSignedIn() && isExistingOwner(userId);
-    }
-
-    /**
-     * @description Secures the leads collection.
-     * @path /leads/{leadId}
-     * @allow (create) for any user to capture leads.
-     * @allow (list, get) for any user (public read access).
-     * @allow (delete) only for authenticated users.
-     * @deny (update) to protect lead information.
-     */
-    match /leads/{leadId} {
-      allow create: if true;
-      allow list, get: if true;
-      allow delete: if isSignedIn();
-      allow update: if false;
     }
   }
 
