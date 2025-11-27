@@ -24,14 +24,19 @@ const AnswerAdmissionQueryOutputSchema = z.object({
 });
 export type AnswerAdmissionQueryOutput = z.infer<typeof AnswerAdmissionQueryOutputSchema>;
 
+// This is the primary function called by the server action.
+// It handles special keywords and delegates to the AI flow for general queries.
 export async function answerAdmissionQuery(input: AnswerAdmissionQueryInput): Promise<AnswerAdmissionQueryOutput> {
   const query = input.query.toLowerCase().trim();
   const language = input.language || 'en';
 
+  // Handle specific keywords that trigger UI actions
   if (query === 'course' || query === 'courses' || query === 'पाठ्यक्रम') {
     return { answer: 'ACTION_SELECT_COURSE_INFO' };
   }
-
+  if (query === 'fees' || query === 'fee' || query === 'शुल्क') {
+    return { answer: 'ACTION_SELECT_FEE_TYPE' };
+  }
   if (query === 'hi' || query === 'hello' || query === 'नमस्ते' || query === 'namaste') {
     return {
         answer: language === 'en'
@@ -40,27 +45,22 @@ export async function answerAdmissionQuery(input: AnswerAdmissionQueryInput): Pr
     };
   }
 
-  if (query === 'fees' || query === 'fee' || query === 'शुल्क') {
-    return { answer: 'ACTION_SELECT_FEE_TYPE' };
-  }
-
   const isCourseQuery = query.includes('course') || query.includes('program') || query.includes('पाठ्यक्रम');
   const hasSpecificCourse = /b\.a\.|bfa|bjmc|ba llb|b\.sc\.|b\.tech|be|bca|mbbs|bds|b\.pharm|b\.com|bba|bhm|b\.des/i.test(query);
 
   if (isCourseQuery && !hasSpecificCourse && query !== 'course' && query !== 'courses' && query !== 'पाठ्यक्रम') {
-      // Handles queries like "tell me about courses" but not just "courses"
       return { answer: 'ACTION_SELECT_COURSE_INFO' };
   }
 
+  // For all other general queries, call the generative AI flow.
   const { output } = await answerAdmissionQueryFlow(input);
   return output ? { answer: output } : { answer: "I'm sorry, I couldn't generate a response." };
 }
 
-
+// This is the streaming version.
 export async function answerAdmissionQueryStream(input: AnswerAdmissionQueryInput) {
   const query = input.query.toLowerCase().trim();
-  const language = input.language || 'en';
-
+  
   if (
     query === 'course' ||
     query === 'courses' ||
@@ -81,6 +81,7 @@ export async function answerAdmissionQueryStream(input: AnswerAdmissionQueryInpu
     return stream;
   }
 
+  // For general queries, stream the response from the Genkit flow.
   const {stream} = await answerAdmissionQueryFlow.stream(input);
   return stream;
 }
@@ -104,11 +105,13 @@ const prompt = `You are a highly knowledgeable and friendly AI admission counsel
 6.  **Maintain Persona:** Always be helpful, polite, and professional, representing the university in the best possible light.
 `;
 
+// This is the actual Genkit flow that calls the AI model.
+// It should not call any other functions in this file.
 const answerAdmissionQueryFlow = ai.defineFlow(
   {
     name: 'answerAdmissionQueryFlow',
     inputSchema: AnswerAdmissionQueryInputSchema,
-    outputSchema: z.string(), // The final output of the generative model is a string
+    outputSchema: z.string(), // The final output of the generative model is just the text string.
   },
   async input => {
     const {output} = await ai.generate({
