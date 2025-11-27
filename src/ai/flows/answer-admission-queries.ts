@@ -52,11 +52,35 @@ export async function answerAdmissionQuery(input: AnswerAdmissionQueryInput): Pr
       return { answer: 'ACTION_SELECT_COURSE_INFO' };
   }
 
-  return answerAdmissionQueryFlow(input);
+  const { output } = await answerAdmissionQueryFlow(input);
+  return output ? { answer: output } : { answer: "I'm sorry, I couldn't generate a response." };
 }
 
 
 export async function answerAdmissionQueryStream(input: AnswerAdmissionQueryInput) {
+  const query = input.query.toLowerCase().trim();
+  const language = input.language || 'en';
+
+  if (
+    query === 'course' ||
+    query === 'courses' ||
+    query === 'पाठ्यक्रम' ||
+    query === 'fees' ||
+    query === 'fee' ||
+    query === 'शुल्क'
+  ) {
+    // These are handled by actions, so we don't need to stream.
+    // Let the client-side handle it via the non-streaming `askAI` action.
+    const result = await answerAdmissionQuery(input);
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(result.answer);
+        controller.close();
+      },
+    });
+    return stream;
+  }
+
   const {stream} = await answerAdmissionQueryFlow.stream(input);
   return stream;
 }
@@ -84,7 +108,7 @@ const answerAdmissionQueryFlow = ai.defineFlow(
   {
     name: 'answerAdmissionQueryFlow',
     inputSchema: AnswerAdmissionQueryInputSchema,
-    outputSchema: z.string(), // Output is now a string for streaming
+    outputSchema: z.string(), // The final output of the generative model is a string
   },
   async input => {
     const {output} = await ai.generate({
