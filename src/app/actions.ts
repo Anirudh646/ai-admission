@@ -90,23 +90,35 @@ export async function askAI(prevState: any, formData: FormData): Promise<{ answe
 }
 
 export async function askAIStream({ query, language }: { query: string, language: 'en' | 'hi' }) {
-  const context = getContextString();
-  const stream = await answerAdmissionQueryStream({
-    query,
-    language,
-    courseDetails: context,
-  });
+    const context = getContextString();
+    try {
+        const stream = await answerAdmissionQueryStream({
+            query,
+            language,
+            courseDetails: context,
+        });
 
-  const webStream = new ReadableStream({
-    async pull(controller) {
-      for await (const chunk of stream) {
-        controller.enqueue(chunk);
-      }
-      controller.close();
-    },
-  });
+        const webStream = new ReadableStream({
+            async pull(controller) {
+                for await (const chunk of stream) {
+                    controller.enqueue(chunk);
+                }
+                controller.close();
+            },
+        });
 
-  return new StreamingTextResponse(webStream);
+        return new StreamingTextResponse(webStream);
+    } catch (e) {
+        console.error("Error in askAIStream:", e);
+        // If streaming fails, return a stream with an error message.
+        const errorStream = new ReadableStream({
+            start(controller) {
+                controller.enqueue("I'm sorry, but I encountered an issue. This could be due to a missing API key or a server problem. Please check the configuration.");
+                controller.close();
+            },
+        });
+        return new StreamingTextResponse(errorStream);
+    }
 }
 
 

@@ -18,10 +18,12 @@ export async function POST(req: Request) {
       });
     }
 
-    return askAIStream({ query, language });
+    // askAIStream now has its own internal error handling
+    return await askAIStream({ query, language });
 
   } catch (error: any) {
     console.error('[Chat API Error]', error);
+    // This outer catch will handle errors from req.json() or other unexpected issues.
     return new Response(JSON.stringify({ error: error.message || 'An unexpected error occurred' }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
