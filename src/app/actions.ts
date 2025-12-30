@@ -1,15 +1,14 @@
+
 'use server';
 
 import {
   answerAdmissionQuery,
-  answerAdmissionQueryStream,
 } from '@/ai/flows/answer-admission-queries';
 import { getStartedGuideFromPrompt } from '@/ai/flows/get-started-guide-from-prompt';
 import { courses, contacts, generalInfo, faqs } from '@/lib/data';
 import { z } from 'zod';
-import { StreamingTextResponse } from 'ai';
 
-const getContextString = () => {
+export const getContextString = () => {
   // Combine all context into a single, well-structured markdown string.
   // This helps the AI to better understand the context by providing clear sections.
   const combinedContext = `
@@ -88,39 +87,6 @@ export async function askAI(prevState: any, formData: FormData): Promise<{ answe
     return { error: 'An error occurred while processing your request. Please try again.' };
   }
 }
-
-export async function askAIStream({ query, language }: { query: string, language: 'en' | 'hi' }) {
-    const context = getContextString();
-    try {
-        const stream = await answerAdmissionQueryStream({
-            query,
-            language,
-            courseDetails: context,
-        });
-
-        const webStream = new ReadableStream({
-            async pull(controller) {
-                for await (const chunk of stream) {
-                    controller.enqueue(chunk);
-                }
-                controller.close();
-            },
-        });
-
-        return new StreamingTextResponse(webStream);
-    } catch (e) {
-        console.error("Error in askAIStream:", e);
-        // If streaming fails, return a stream with an error message.
-        const errorStream = new ReadableStream({
-            start(controller) {
-                controller.enqueue("I'm sorry, but I encountered an issue. This could be due to a missing API key or a server problem. Please check the configuration.");
-                controller.close();
-            },
-        });
-        return new StreamingTextResponse(errorStream);
-    }
-}
-
 
 const GetStartedSchema = z.string().min(3, { message: 'Please enter your study interest.' }).max(100, { message: 'Your input is too long.' });
 

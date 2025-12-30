@@ -1,8 +1,11 @@
 
-import { askAIStream } from '@/app/actions';
-import { StreamingTextResponse, Message as VercelChatMessage } from 'ai';
+import { StreamingTextResponse } from 'ai';
+import { getContextString } from '@/app/actions';
+import { answerAdmissionQueryStream } from '@/ai/flows/answer-admission-queries';
 
 export const runtime = 'edge';
+// Set max duration to 30 seconds
+export const maxDuration = 30;
 
 export async function POST(req: Request) {
   try {
@@ -18,8 +21,16 @@ export async function POST(req: Request) {
       });
     }
 
-    // askAIStream now has its own internal error handling
-    return await askAIStream({ query, language });
+    const context = getContextString();
+
+    const stream = await answerAdmissionQueryStream({
+        query,
+        language,
+        courseDetails: context,
+    });
+    
+    // Use the AI SDK's StreamingTextResponse to stream the response
+    return new StreamingTextResponse(stream);
 
   } catch (error: any) {
     console.error('[Chat API Error]', error);

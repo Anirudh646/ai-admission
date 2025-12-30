@@ -1,3 +1,4 @@
+
 'use server';
 
 /**
@@ -11,6 +12,7 @@
 
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
+import { StreamingTextResponse } from 'ai';
 
 const AnswerAdmissionQueryInputSchema = z.object({
   query: z.string().describe('The admission-related query from the student.'),
@@ -54,37 +56,66 @@ export async function answerAdmissionQuery(input: AnswerAdmissionQueryInput): Pr
 
   // For all other general queries, call the generative AI flow.
   const { output } = await answerAdmissionQueryFlow(input);
-  return output ? { answer: output } : { answer: "I'm sorry, I couldn't generate a response." };
+  return output ? output : { answer: "I'm sorry, I couldn't generate a response." };
 }
 
 // This is the streaming version.
 export async function answerAdmissionQueryStream(input: AnswerAdmissionQueryInput) {
-  const query = input.query.toLowerCase().trim();
-  
-  if (
-    query === 'course' ||
-    query === 'courses' ||
-    query === 'पाठ्यक्रम' ||
-    query === 'fees' ||
-    query === 'fee' ||
-    query === 'शुल्क'
-  ) {
-    // These are handled by actions, so we don't need to stream.
-    // Let the client-side handle it via the non-streaming `askAI` action.
-    const result = await answerAdmissionQuery(input);
-    const stream = new ReadableStream({
-      start(controller) {
-        controller.enqueue(result.answer);
-        controller.close();
-      },
-    });
-    return stream;
-  }
+    try {
+        const query = input.query.toLowerCase().trim();
 
-  // For general queries, stream the response from the Genkit flow.
-  const {stream} = await answerAdmissionQueryFlow.stream(input);
-  return stream;
+        // Handle specific keywords that trigger UI actions
+        if (query === 'course' || query === 'courses' || query === 'पाठ्यक्रम') {
+            const stream = new ReadableStream({ start(controller) { controller.enqueue('ACTION_SELECT_COURSE_INFO'); controller.close(); } });
+            return stream;
+        }
+        if (query === 'fees' || query === 'fee' || query === 'शुल्क') {
+            const stream = new ReadableStream({ start(controller) { controller.enqueue('ACTION_SELECT_FEE_TYPE'); controller.close(); } });
+            return stream;
+        }
+        if (query === 'hi' || query === 'hello' || query === 'नमस्ते' || query === 'namaste') {
+             const response = input.language === 'en'
+                ? "Hello! I am the university's AI admission counselor. How can I assist you today? You can ask me about courses, fees, eligibility, and more."
+                : "नमस्ते! मैं विश्वविद्यालय का एआई एडमिशन काउंसलर हूं। मैं आज आपकी कैसे मदद कर सकता हूं? आप मुझसे पाठ्यक्रम, शुल्क, पात्रता आदि के बारे में पूछ सकते हैं।";
+            const stream = new ReadableStream({ start(controller) { controller.enqueue(response); controller.close(); } });
+            return stream;
+        }
+
+        const isCourseQuery = query.includes('course') || query.includes('program') || query.includes('पाठ्यक्रम');
+        const hasSpecificCourse = /b\.a\.|bfa|bjmc|ba llb|b\.sc\.|b\.tech|be|bca|mbbs|bds|b\.pharm|b\.com|bba|bhm|b\.des/i.test(query);
+
+        if (isCourseQuery && !hasSpecificCourse && query !== 'course' && query !== 'courses' && query !== 'पाठ्यक्रम') {
+            const stream = new ReadableStream({ start(controller) { controller.enqueue('ACTION_SELECT_COURSE_INFO'); controller.close(); } });
+            return stream;
+        }
+
+
+        // For general queries, stream the response from the Genkit flow.
+        const {stream} = await answerAdmissionQueryFlow.stream(input);
+        const webStream = new ReadableStream({
+            async pull(controller) {
+                for await (const chunk of stream) {
+                    controller.enqueue(chunk.answer);
+                }
+                controller.close();
+            },
+        });
+
+        return webStream;
+
+    } catch (e) {
+        console.error("Error in askAIStream:", e);
+        // If streaming fails, return a stream with an error message.
+        const errorStream = new ReadableStream({
+            start(controller) {
+                controller.enqueue("I'm sorry, but I encountered an issue. This could be due to a missing API key or a server problem. Please check the configuration.");
+                controller.close();
+            },
+        });
+        return errorStream;
+    }
 }
+
 
 const prompt = `You are a highly knowledgeable and friendly AI admission counselor for a university. Your primary role is to provide accurate and helpful information to prospective students based *exclusively* on the comprehensive university data provided below.
 
@@ -106,12 +137,11 @@ const prompt = `You are a highly knowledgeable and friendly AI admission counsel
 `;
 
 // This is the actual Genkit flow that calls the AI model.
-// It should not call any other functions in this file.
 const answerAdmissionQueryFlow = ai.defineFlow(
   {
     name: 'answerAdmissionQueryFlow',
     inputSchema: AnswerAdmissionQueryInputSchema,
-    outputSchema: z.string(), // The final output of the generative model is just the text string.
+    outputSchema: AnswerAdmissionQueryOutputSchema,
   },
   async input => {
     const {output} = await ai.generate({
@@ -119,7 +149,7 @@ const answerAdmissionQueryFlow = ai.defineFlow(
       model: 'googleai/gemini-2.5-flash',
       input,
       output: {
-        format: 'text',
+        schema: AnswerAdmissionQueryOutputSchema,
       },
     });
 
