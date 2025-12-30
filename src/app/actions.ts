@@ -8,7 +8,7 @@ import { getStartedGuideFromPrompt } from '@/ai/flows/get-started-guide-from-pro
 import { courses, contacts, generalInfo, faqs } from '@/lib/data';
 import { z } from 'zod';
 
-export const getContextString = () => {
+export const getContextString = async () => {
   // Combine all context into a single, well-structured markdown string.
   // This helps the AI to better understand the context by providing clear sections.
   const combinedContext = `
@@ -75,7 +75,7 @@ export async function askAI(prevState: any, formData: FormData): Promise<{ answe
   const { query, language } = validation.data;
 
   try {
-    const context = getContextString();
+    const context = await getContextString();
     const result = await answerAdmissionQuery({
       query: query,
       language: language,
