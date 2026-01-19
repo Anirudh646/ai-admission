@@ -3,7 +3,6 @@ import { StreamingTextResponse } from 'ai';
 import { getContextString } from '@/app/actions';
 import { answerAdmissionQueryStream } from '@/ai/flows/answer-admission-queries';
 
-export const runtime = 'edge';
 // Set max duration to 30 seconds
 export const maxDuration = 30;
 
@@ -21,7 +20,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const context = getContextString();
+    const context = await getContextString();
 
     const stream = await answerAdmissionQueryStream({
         query,
