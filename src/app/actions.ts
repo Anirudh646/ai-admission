@@ -1,92 +1,9 @@
 
 'use server';
 
-import {
-  answerAdmissionQuery,
-} from '@/ai/flows/answer-admission-queries';
 import { getStartedGuideFromPrompt } from '@/ai/flows/get-started-guide-from-prompt';
-import { courses, contacts, generalInfo, faqs } from '@/lib/data';
+import { courses, generalInfo } from '@/lib/data';
 import { z } from 'zod';
-
-export const getContextString = async () => {
-  // Combine all context into a single, well-structured markdown string.
-  // This helps the AI to better understand the context by providing clear sections.
-  const combinedContext = `
-## Courses Information
-${JSON.stringify(courses, null, 2)}
-
-## General Fees Information
-${generalInfo.fees}
-
-## Bus Fees Information
-${JSON.stringify(generalInfo.busFees, null, 2)}
-
-## General Eligibility Criteria
-${generalInfo.eligibility}
-
-## Application Process
-- Steps: ${generalInfo.applicationSteps.join(', ')}
-- Deadlines: Fall - ${generalInfo.applicationDeadlines.fall}, Spring - ${generalInfo.applicationDeadlines.spring}
-- Required Documents: ${generalInfo.requiredDocuments.join(', ')}
-
-## Scholarship Information
-The university offers merit-based and need-based scholarships. Students can also apply for various government scholarships. For more details, please check the university's official website or contact the financial aid office.
-
-## Campus Facilities
-${generalInfo.facilities}
-
-## Contact Information
-${JSON.stringify(contacts, null, 2)}
-
-## Frequently Asked Questions (FAQs)
-${JSON.stringify(faqs, null, 2)}
-
-## Entrance Exams
-${generalInfo.entranceExams}
-
-## Application Status Check
-${generalInfo.applicationStatus}
-
-## International Admissions
-${generalInfo.internationalAdmissions}
-
-## Placements
-${generalInfo.placements}
-  `;
-
-  return combinedContext;
-};
-
-const AskAISchema = z.object({
-  query: z.string().min(1, { message: 'Query cannot be empty.' }).max(500, { message: 'Query is too long.' }),
-  language: z.enum(['en', 'hi']),
-});
-
-export async function askAI(prevState: any, formData: FormData): Promise<{ answer?: string; error?: string }> {
-  const validation = AskAISchema.safeParse({
-    query: formData.get('query'),
-    language: formData.get('language'),
-  });
-
-  if (!validation.success) {
-    return { error: validation.error.errors[0].message };
-  }
-
-  const { query, language } = validation.data;
-
-  try {
-    const context = await getContextString();
-    const result = await answerAdmissionQuery({
-      query: query,
-      language: language,
-      courseDetails: context, // Pass the entire structured context here
-    });
-    return { answer: result.answer };
-  } catch (e) {
-    console.error(e);
-    return { error: 'An error occurred while processing your request. Please try again.' };
-  }
-}
 
 const GetStartedSchema = z.string().min(3, { message: 'Please enter your study interest.' }).max(100, { message: 'Your input is too long.' });
 
