@@ -1,4 +1,3 @@
-
 'use server';
 
 /**
@@ -8,6 +7,7 @@
 
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
+import { Stream } from 'genkit/stream';
 
 const AnswerAdmissionQueryInputSchema = z.object({
   query: z.string().describe('The admission-related query from the student.'),
@@ -38,23 +38,17 @@ const prompt = `You are a highly knowledgeable and friendly AI admission counsel
 6.  **Maintain Persona:** Always be helpful, polite, and professional, representing the university in the best possible light.
 `;
 
-// This is the actual Genkit flow that calls the AI model.
-export const answerAdmissionQueryFlow = ai.defineFlow(
-  {
-    name: 'answerAdmissionQueryFlow',
-    inputSchema: AnswerAdmissionQueryInputSchema,
-    outputSchema: AnswerAdmissionQueryOutputSchema,
-  },
-  async input => {
-    const {output} = await ai.generate({
-      prompt: prompt,
-      model: 'googleai/gemini-2.5-flash',
-      input,
-      output: {
-        schema: AnswerAdmissionQueryOutputSchema,
-      },
+export async function answerAdmissionQueryStream(
+  input: z.infer<typeof AnswerAdmissionQueryInputSchema>
+): Promise<Stream<z.infer<typeof AnswerAdmissionQueryOutputSchema>>> {
+    const { stream } = ai.generateStream({
+        prompt: prompt,
+        model: 'googleai/gemini-2.5-flash',
+        input,
+        output: {
+            schema: AnswerAdmissionQueryOutputSchema,
+        },
     });
 
-    return output;
-  }
-);
+    return stream;
+}

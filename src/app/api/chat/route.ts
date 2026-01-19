@@ -1,6 +1,5 @@
-
 import { StreamingTextResponse } from 'ai';
-import { answerAdmissionQueryFlow } from '@/ai/flows/answer-admission-queries';
+import { answerAdmissionQueryStream } from '@/ai/flows/answer-admission-queries';
 import { courses, contacts, generalInfo, faqs } from '@/lib/data';
 
 export const maxDuration = 30;
@@ -98,7 +97,7 @@ export async function POST(req: Request) {
 
     const context = await getContextString();
     
-    const { stream } = await answerAdmissionQueryFlow.stream({
+    const genkitStream = await answerAdmissionQueryStream({
         query,
         language,
         courseDetails: context,
@@ -106,8 +105,10 @@ export async function POST(req: Request) {
     
     const webStream = new ReadableStream({
         async pull(controller) {
-            for await (const chunk of stream) {
-                controller.enqueue(chunk.answer);
+            for await (const chunk of genkitStream) {
+                if (chunk.answer) {
+                  controller.enqueue(chunk.answer);
+                }
             }
             controller.close();
         },
@@ -117,7 +118,8 @@ export async function POST(req: Request) {
 
   } catch (error: any) {
     console.error('[Chat API Error]', error);
-    return new Response(JSON.stringify({ error: "I'm sorry, but I encountered an issue. This could be due to a missing API key or a server problem. Please check the configuration." }), {
+    const errorMessage = error.cause?.message || error.message || "I'm sorry, but I encountered an issue. This could be due to a missing API key or a server problem. Please check the configuration.";
+    return new Response(JSON.stringify({ error: errorMessage }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     });
