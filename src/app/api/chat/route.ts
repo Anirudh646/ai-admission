@@ -52,9 +52,10 @@ ${generalInfo.placements}
 }
 
 function createStream(text: string) {
+  const encoder = new TextEncoder();
   const stream = new ReadableStream({
     start(controller) {
-      controller.enqueue(text);
+      controller.enqueue(encoder.encode(text));
       controller.close();
     },
   });
@@ -103,11 +104,12 @@ export async function POST(req: Request) {
         courseDetails: context,
     });
     
+    const encoder = new TextEncoder();
     const webStream = new ReadableStream({
         async pull(controller) {
             for await (const chunk of genkitStream) {
                 if (chunk.answer) {
-                  controller.enqueue(chunk.answer);
+                  controller.enqueue(encoder.encode(chunk.answer));
                 }
             }
             controller.close();
