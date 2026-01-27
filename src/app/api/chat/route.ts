@@ -1,5 +1,7 @@
+
 import { StreamingTextResponse } from 'ai';
 import { answerAdmissionQueryStream } from '@/ai/flows/answer-admission-queries';
+import { courses } from '@/lib/data';
 
 export const maxDuration = 30;
 
@@ -22,9 +24,12 @@ export async function POST(req: Request) {
       }
     }
     
+    const courseContext = `Here is a list of available courses:\n${JSON.stringify(courses, null, 2)}`;
+
     const genkitStream = await answerAdmissionQueryStream({
         history: messages,
         language,
+        courseContext,
     });
     
     const encoder = new TextEncoder();
