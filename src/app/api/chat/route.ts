@@ -3,7 +3,7 @@ import { StreamingTextResponse } from 'ai';
 import { answerAdmissionQueryStream } from '@/ai/flows/answer-admission-queries';
 import { courses } from '@/lib/data';
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
   try {
