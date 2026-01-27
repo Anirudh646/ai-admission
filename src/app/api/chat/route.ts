@@ -24,7 +24,13 @@ export async function POST(req: Request) {
       }
     }
     
-    const courseContext = `Here is a list of available courses:\n${JSON.stringify(courses, null, 2)}`;
+    // Optimize the context by sending only essential course information
+    const simplifiedCourses = courses.map(course => ({
+      title: course.title,
+      department: course.department,
+      eligibility: course.eligibility,
+    }));
+    const courseContext = `Here is a list of available courses:\n${JSON.stringify(simplifiedCourses, null, 2)}`;
 
     const genkitStream = await answerAdmissionQueryStream({
         history: messages,
