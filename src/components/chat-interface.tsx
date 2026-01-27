@@ -277,7 +277,7 @@ export function ChatInterface() {
             name="query"
             value={input}
             onChange={handleInputChange}
-            placeholder={isListening ? (language === 'en' ? "Listening..." : "सुन रहा हूँ...") : (language === 'en' ? "Ask about courses, fees, eligibility..." : "पाठ्यक्रम, शुल्क, पात्रता के बारे में पूछें...")}
+            placeholder={isListening ? (language === 'en' ? "Listening..." : "सुन रहा हूँ...") : (language === 'en' ? "Ask about career paths, skills, courses..." : "करियर पथ, कौशल, पाठ्यक्रमों के बारे में पूछें...")}
             autoComplete="off"
             className="flex-1"
             required

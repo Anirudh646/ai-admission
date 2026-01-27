@@ -3,17 +3,6 @@ import { answerAdmissionQueryStream } from '@/ai/flows/answer-admission-queries'
 
 export const maxDuration = 30;
 
-function createStream(text: string) {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    start(controller) {
-      controller.enqueue(encoder.encode(text));
-      controller.close();
-    },
-  });
-  return new StreamingTextResponse(stream);
-}
-
 export async function POST(req: Request) {
   try {
     const { messages, data } = await req.json();
@@ -26,11 +15,13 @@ export async function POST(req: Request) {
       });
     }
 
-    if (messages[0].content.startsWith('ACTION_INITIAL_MESSAGE:')) {
-        const initialQuery = messages[0].content.replace('ACTION_INITIAL_MESSAGE:', '').trim();
-        messages[0].content = initialQuery;
+    // The first message from the user might be a keyword to start the conversation
+    if (messages.length === 1 && messages[0].role === 'user') {
+      if (messages[0].content.startsWith('ACTION_INITIAL_MESSAGE:')) {
+        messages[0].content = messages[0].content.replace('ACTION_INITIAL_MESSAGE:', '').trim();
+      }
     }
-
+    
     const genkitStream = await answerAdmissionQueryStream({
         history: messages,
         language,
