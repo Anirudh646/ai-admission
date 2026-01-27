@@ -1,7 +1,8 @@
 {
-  "name": "nextn",
+  "name": "career-guide-ai",
   "version": "0.1.0",
   "private": true,
+  "description": "An AI-powered career guide chatbot for students.",
   "scripts": {
     "dev": "next dev --turbopack -p 9002",
     "genkit:dev": "genkit start -- tsx --require dotenv/config src/ai/dev.ts",

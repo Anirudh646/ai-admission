@@ -1,8 +1,8 @@
-# Firebase Studio
+# CareerGuide AI
 
-This is a NextJS starter in Firebase Studio.
+This is a Next.js starter project for a Career Guide AI Chatbot in Firebase Studio.
 
-To get started, take a look at src/app/page.tsx.
+The chatbot is designed to act as a virtual career counselor for students after their 10th, 12th, or graduation. It asks questions to understand their interests and skills and provides personalized course and career recommendations.
 
 ## Development
 
@@ -87,5 +87,3 @@ To deploy to other platforms, you can generally follow these steps:
 3.  Set up environment variables (like `GEMINI_API_KEY`) in the provider's dashboard.
 
 The application will be built and deployed automatically on `git push`.
-
-# ai-admission

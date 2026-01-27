@@ -11,8 +11,6 @@ import { ChatMessage } from '@/components/chat-message';
 import type { Message as CustomMessage } from '@/components/chat-message';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
-import { courses, faqs } from '@/lib/data';
-import { ActionableMessage } from './actionable-message';
 import { Logo } from '@/components/logo';
 import { useMicrophone } from '@/hooks/use-microphone';
 import { Message } from 'ai';
@@ -28,7 +26,7 @@ function InitialOptions({
   language,
   setLanguage
 }: { 
-  onOptionClick: (option: string) => void; 
+  onOptionClick: (option: string, initialMessage: string) => void; 
   onQuerySubmit: (query: string) => void; 
   transcript: string;
   isListening: boolean;
@@ -38,8 +36,16 @@ function InitialOptions({
   setLanguage: (lang: 'en' | 'hi') => void;
 }) {
   const options = language === 'en' 
-    ? ['Courses', 'Fees', 'FAQ', 'Placement']
-    : ['पाठ्यक्रम', 'शुल्क', 'सामान्य प्रश्न', 'प्लेसमेंट'];
+    ? [
+        { label: 'After 10th', message: 'I have completed my 10th grade and need career guidance.' },
+        { label: 'After 12th', message: 'I have completed my 12th grade and need career guidance.' },
+        { label: 'After Graduation', message: 'I am a graduate and exploring further career options.' },
+      ]
+    : [
+        { label: '10वीं के बाद', message: 'मैंने अपनी 10वीं कक्षा पूरी कर ली है और मुझे करियर मार्गदर्शन की आवश्यकता है।' },
+        { label: '12वीं के बाद', message: 'मैंने अपनी 12वीं कक्षा पूरी कर ली है और मुझे करियर मार्गदर्शन की आवश्यकता है।' },
+        { label: 'स्नातक के बाद', message: 'मैं एक स्नातक हूं और आगे के करियर विकल्पों की तलाश में हूं।' },
+      ];
     
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -85,10 +91,10 @@ function InitialOptions({
                 <Button variant={language === 'hi' ? 'default' : 'outline'} size='sm' onClick={() => setLanguage('hi')}>हिन्दी</Button>
             </div>
             <CardTitle className="text-2xl font-bold">
-              {language === 'en' ? 'Welcome to the AI Admission Counselor' : 'एआई एडमिशन काउंसलर में आपका स्वागत है'}
+              {language === 'en' ? 'Welcome to the AI Career Guide' : 'एआई करियर गाइड में आपका स्वागत है'}
             </CardTitle>
             <CardDescription className="text-lg">
-              {language === 'en' ? 'How can I help you today? Select an option below or type your question.' : 'मैं आज आपकी कैसे मदद कर सकता हूँ? नीचे एक विकल्प चुनें या अपना प्रश्न टाइप करें।'}
+              {language === 'en' ? 'Let\'s find the right career path for you. Start by selecting your current stage.' : 'आइए आपके लिए सही करियर पथ खोजें। अपनी वर्तमान स्थिति का चयन करके शुरुआत करें।'}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col items-center justify-center gap-4">
@@ -97,7 +103,7 @@ function InitialOptions({
               <Input
                 ref={inputRef}
                 name="query"
-                placeholder={isListening ? (language === 'en' ? "Listening..." : "सुन रहा हूँ...") : (language === 'en' ? "Ask a question..." : "एक सवाल पूछें...")}
+                placeholder={isListening ? (language === 'en' ? "Listening..." : "सुन रहा हूँ...") : (language === 'en' ? "Or ask a question..." : "या एक सवाल पूछें...")}
                 className="w-full rounded-full bg-background/80 pl-10 pr-12 py-3 text-lg"
                 disabled={isListening}
               />
@@ -112,16 +118,16 @@ function InitialOptions({
                 <span className="sr-only">{isListening ? 'Stop listening' : 'Start listening'}</span>
               </Button>
             </form>
-            <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-3">
               {options.map((option) => (
                 <Button
-                  key={option}
+                  key={option.label}
                   variant="outline"
                   size="lg"
-                  onClick={() => onOptionClick(option)}
+                  onClick={() => onOptionClick(option.label, option.message)}
                   className="w-full transition-transform hover:scale-105"
                 >
-                  {option}
+                  {option.label}
                 </Button>
               ))}
             </div>
@@ -139,38 +145,10 @@ export function ChatInterface() {
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const { transcript, isListening, startListening, stopListening, setTranscript } = useMicrophone();
 
-  const { messages, input, handleInputChange, handleSubmit, setMessages, isLoading, append } = useChat({
+  const { messages, input, handleInputChange, handleSubmit, isLoading, append } = useChat({
     body: {
       language: language
     },
-    onFinish: (message) => {
-      // After a streaming response, if it's NOT an action, add the follow-up options
-      if (message.role === 'assistant' && !message.content.startsWith('ACTION_')) {
-        const followUpId = 'follow-up-options';
-        const followUpMessage: CustomMessage = {
-            id: followUpId,
-            role: 'assistant',
-            ui: (
-              <ActionableMessage
-                message={{
-                  id: followUpId,
-                  role: 'assistant',
-                  content: language === 'en' ? 'What would you like to know next?' : 'आप आगे क्या जानना चाहेंगे?',
-                }}
-                courses={language === 'en' ? ['Courses', 'Fees', 'FAQ', 'Placement'] : ['पाठ्यक्रम', 'शुल्क', 'सामान्य प्रश्न', 'प्लेसमेंट']}
-                action={(option) => submitQuery(option)}
-              />
-            )
-        };
-        // Add follow-up only if it's not already the last message
-        setMessages(prev => {
-            if (prev[prev.length - 1]?.id === followUpId) {
-                return prev;
-            }
-            return [...prev, followUpMessage];
-        });
-      }
-    }
   });
 
   useEffect(() => {
@@ -203,10 +181,10 @@ export function ChatInterface() {
         
         // Use a synthetic event to trigger form submission in useChat
         const form = document.createElement('form');
-        const input = document.createElement('input');
-        input.name = 'query';
-        input.value = query;
-        form.appendChild(input);
+        const inputEl = document.createElement('input');
+        inputEl.name = 'query';
+        inputEl.value = query;
+        form.appendChild(inputEl);
         const syntheticEvent = { 
           preventDefault: () => {}, 
           currentTarget: form 
@@ -228,30 +206,6 @@ export function ChatInterface() {
   };
   
   const renderMessage = (message: Message) => {
-    if (message.role === 'assistant') {
-      if (message.content === 'ACTION_SELECT_COURSE_INFO') {
-        return (
-          <ActionableMessage
-            key={message.id}
-            message={{ id: message.id, role: 'assistant', content: language === 'en' ? 'Here are the courses we offer. Select one to learn more.' : 'यहां हमारे द्वारा提供的 पाठ्यक्रम हैं। अधिक जानने के लिए किसी एक का चयन करें।' }}
-            courses={courses}
-            action={(course: string) => submitQuery(course)}
-            displayEligibility={true}
-          />
-        );
-      }
-      if (message.content === 'ACTION_SELECT_FEE_TYPE') {
-        return (
-          <ActionableMessage
-            key={message.id}
-            message={{ id: message.id, role: 'assistant', content: language === 'en' ? 'I can help with that. Are you interested in course fees, hostel fees, or bus fees?' : 'मैं इसमें मदद कर सकता हूँ। क्या आप पाठ्यक्रम शुल्क, छात्रावास शुल्क, या बस शुल्क में دلچسپی رکھتے ہیں?' }}
-            courses={language === 'en' ? ['Course Fees', 'Hostel Fees', 'Bus Fees'] : ['कोर्स शुल्क', 'हॉस्टल शुल्क', 'बस शुल्क']}
-            action={(feeType: string) => submitQuery(feeType)}
-          />
-        );
-      }
-    }
-    
     // Check for follow-up UI message
     if (message.ui) {
       return <div key={message.id}>{message.ui}</div>;
@@ -261,70 +215,12 @@ export function ChatInterface() {
     return <ChatMessage key={message.id} message={message as CustomMessage} />;
   };
 
-  const handleOptionClick = (option: string) => {
+  const handleOptionClick = (label: string, initialMessage: string) => {
     if (!showChat) {
         startChat();
     }
-
-    if (option === 'FAQ' || option === 'सामान्य प्रश्न') {
-      const faqMessages: CustomMessage[] = [
-        {
-          id: 'faq-intro',
-          role: 'assistant',
-          content: language === 'en' 
-            ? "Hello! I'm your AI admission counselor. Here are some frequently asked questions. Feel free to select one or ask your own question."
-            : "नमस्ते! मैं आपका एआई एडमिशन काउंसलर हूं। यहां कुछ अक्सर पूछे जाने वाले प्रश्न दिए गए हैं। बेझिझک एक चुनें या अपना प्रश्न पूछें।",
-        },
-        {
-          id: 'faq-selector',
-          role: 'assistant',
-          ui: (
-            <ActionableMessage
-              message={{
-                id: 'faq-selector-msg',
-                role: 'assistant',
-                content: language === 'en' ? 'Frequently Asked Questions' : 'अक्सर पूछे जाने वाले प्रश्न'
-              }}
-              courses={faqs.map(faq => faq.question)}
-              action={(question: string) => submitQuery(question)}
-            />
-          )
-        }
-      ];
-      setMessages([...messages, ...faqMessages]);
-      return;
-    }
-     if (option === 'Placement' || option === 'प्लेसमेंट') {
-        const placementMessages: CustomMessage[] = [
-        {
-          id: 'placement-intro',
-          role: 'assistant',
-          content: language === 'en' 
-            ? "I can certainly help with that. Here is a summary of placement records for our popular courses. Select one to learn more."
-            : "मैं इसमें निश्चित रूप से मदद कर सकता हूं। हमारे लोकप्रिय पाठ्यक्रमों के प्लेसमेंट रिकॉर्ड का خلاصہ यहां दिया गया है। अधिक जानने के लिए किसी एक का चयन करें।",
-        },
-        {
-          id: 'placement-selector',
-          role: 'assistant',
-          ui: (
-            <ActionableMessage
-              message={{
-                id: 'placement-selector-msg',
-                role: 'assistant',
-                content: language === 'en' ? 'Placement Records' : 'प्लेसमेंट रिकॉर्ड'
-              }}
-              courses={courses}
-              action={(course: string) => submitQuery(`Tell me more about placements for ${course}`)}
-              displayPlacementInfo={true}
-            />
-          )
-        }
-      ];
-      setMessages([...messages, ...placementMessages]);
-      return;
-    }
-
-    submitQuery(option);
+    // Prepend with action to let the API know this is the first message
+    submitQuery(`ACTION_INITIAL_MESSAGE: ${initialMessage}`);
   };
   
   const handleQuerySubmit = (query: string) => {

@@ -5,8 +5,8 @@ import { ThemeProvider } from '@/components/theme-provider';
 import { FirebaseClientProvider } from '@/firebase/client-provider';
 
 export const metadata: Metadata = {
-  title: 'CampusConnect AI',
-  description: 'Your AI-powered admission counselor',
+  title: 'CareerGuide AI',
+  description: 'Your AI-powered career guide',
 };
 
 export default function RootLayout({
